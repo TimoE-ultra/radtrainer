@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Radtrainer</title>
+  <meta name="description" content="Indoor-Radtraining mit Zwift Hub und Pulsgurt im Browser">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand"><img src="icons/icon.svg" alt="" width="26" height="26"> Radtrainer</a>
+    <div class="chips">
+      <button class="chip" id="chip-tr" title="Rollentrainer"><i></i><span>Trainer</span></button>
+      <button class="chip" id="chip-hr" title="Brustgurt"><i></i><span>Puls</span></button>
+    </div>
+  </header>
+  <a id="ridebanner" href="#/ride" hidden>● Training läuft – zurück zum Training</a>
+  <main id="view"></main>
+  <nav class="tabbar">
+    <a href="#/"><span>🏠</span>Start</a>
+    <a href="#/workouts" data-prefix="#/w"><span>📋</span>Trainings</a>
+    <a href="#/history" data-prefix="#/ride/"><span>📈</span>Verlauf</a>
+    <a href="#/settings"><span>⚙️</span>Einstellungen</a>
+  </nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
