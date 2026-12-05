@@ -17,6 +17,10 @@ Läuft ohne Installation und ohne Build-Schritt in Chrome/Edge (Windows, Android
 - Kopplung aller Geräte direkt in der App, automatisches Wiederverbinden beim nächsten Start (Chrome/Edge)
 - Demo-Modus zum Ausprobieren ohne Geräte, offlinefähig (Service Worker)
 
+## Online
+**https://timoe-ultra.github.io/radtrainer/** – in Chrome/Edge (Windows, Android) oder Bluefy (iPhone/iPad) öffnen.
+Jeder `git push` auf `main` aktualisiert die Seite nach ca. 1 Minute.
+
 ## Lokal starten
 ```powershell
 .\serve.ps1
@@ -28,7 +32,7 @@ Für Tablet/Smartphone muss die App über **HTTPS** erreichbar sein – z. B. ko
 ## OneDrive einrichten (einmalig, ca. 5 Minuten)
 1. <https://entra.microsoft.com> → *App-Registrierungen* → *Neue Registrierung*
 2. Name: `Radtrainer`, Kontotypen: *Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten*
-3. Umleitungs-URI: Plattform **Single-Page-Anwendung (SPA)**, URI = die Adresse der App (wird in den Einstellungen der App angezeigt, z. B. `https://<name>.github.io/radtrainer/`; zum Testen zusätzlich `http://localhost:8080/`)
+3. Umleitungs-URI: Plattform **Single-Page-Anwendung (SPA)**, URI = die Adresse der App (wird in den Einstellungen der App angezeigt, `https://timoe-ultra.github.io/radtrainer/`; zum Testen zusätzlich `http://localhost:8080/`)
 4. *API-Berechtigungen* → Microsoft Graph → delegiert → `Files.ReadWrite.AppFolder` (und `offline_access`)
 5. Die **Anwendungs-ID (Client-ID)** in der App unter *Einstellungen → OneDrive* eintragen und anmelden.
 
