@@ -9,10 +9,16 @@ const INDOOR_BIKE_DATA = 0x2ad2, FTMS_CONTROL = 0x2ad9, CP_MEASUREMENT = 0x2a63,
 
 export const bleSupported = () => !!navigator.bluetooth;
 
-class BleDevice extends Emitter {
-  constructor(kind) {
+// Gemerkte Geräte (für automatisches Wiederverbinden beim nächsten Start)
+const REM_KEY = 'rt.devices';
+export const rememberedIds = () => { try { return JSON.parse(localStorage.getItem(REM_KEY)) || {}; } catch { return {}; } };
+function remember(slot, id) { const r = rememberedIds(); if (id) r[slot] = id; else delete r[slot]; localStorage.setItem(REM_KEY, JSON.stringify(r)); }
+
+export class BleDevice extends Emitter {
+  constructor(kind, slot = kind) {
     super();
     this.kind = kind;
+    this.slot = slot;
     this.device = null;
     this.status = 'disconnected'; // disconnected | connecting | connected | reconnecting
     this.manual = false;
@@ -21,16 +27,44 @@ class BleDevice extends Emitter {
   get name() { return this.device?.name || ''; }
   setStatus(s) { this.status = s; this.emit('status', s); }
 
+  attach(dev) {
+    if (this.device === dev) return;
+    this.device = dev;
+    dev.addEventListener('gattserverdisconnected', () => this.onDisconnected());
+  }
+
+  /** Kopplung aus der App: öffnet die Geräteauswahl des Browsers */
   async connect() {
     if (!bleSupported()) throw new Error('Web Bluetooth wird von diesem Browser nicht unterstützt.');
     this.manual = false;
     const dev = await navigator.bluetooth.requestDevice(this.requestOptions());
-    if (this.device !== dev) {
-      this.device = dev;
-      dev.addEventListener('gattserverdisconnected', () => this.onDisconnected());
-    }
-    try { await this.connectGatt(); }
+    this.attach(dev);
+    try { await this.connectGatt(); remember(this.slot, dev.id); }
     catch (e) { this.setStatus('disconnected'); throw e; }
+  }
+
+  /** Bereits gekoppeltes Gerät ohne Auswahldialog verbinden (sobald es in Reichweite ist) */
+  async reconnectKnown(dev, { timeoutMs = 180000 } = {}) {
+    this.manual = false;
+    this.attach(dev);
+    this.setStatus('reconnecting');
+    const until = Date.now() + timeoutMs;
+    // Wenn möglich auf Funksignal warten, statt blind zu verbinden
+    if (dev.watchAdvertisements) {
+      try {
+        const ac = new AbortController();
+        const seen = new Promise((res) => dev.addEventListener('advertisementreceived', res, { once: true }));
+        await dev.watchAdvertisements({ signal: ac.signal });
+        await Promise.race([seen, sleep(timeoutMs)]);
+        ac.abort();
+      } catch { /* nicht unterstützt -> direkt versuchen */ }
+    }
+    while (!this.manual && Date.now() < until) {
+      try { await Promise.race([this.connectGatt(), sleep(15000).then(() => { throw new Error('timeout'); })]); return true; }
+      catch { this.setStatus('reconnecting'); await sleep(4000); }
+    }
+    if (this.status !== 'connected') this.setStatus('disconnected');
+    return false;
   }
 
   async connectGatt() {
@@ -43,6 +77,7 @@ class BleDevice extends Emitter {
   // Automatisches Wiederverbinden bei kurzem Verbindungsabbruch
   async onDisconnected() {
     if (this.manual || !this.device) { this.setStatus('disconnected'); return; }
+    if (this.status === 'connecting') return; // Verbindungsversuch läuft bereits
     this.setStatus('reconnecting');
     for (let i = 0; i < 12; i++) {
       await sleep(Math.min(5000, 1000 * (i + 1)));
@@ -56,6 +91,14 @@ class BleDevice extends Emitter {
     this.manual = true;
     try { this.device?.gatt?.disconnect(); } catch { /* egal */ }
     this.setStatus('disconnected');
+  }
+
+  /** Gerät vergessen: nicht mehr automatisch verbinden */
+  async forget() {
+    this.disconnect();
+    remember(this.slot, null);
+    try { await this.device?.forget?.(); } catch { /* egal */ }
+    this.device = null;
   }
 }
 

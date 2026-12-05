@@ -13,6 +13,8 @@ Läuft ohne Installation und ohne Build-Schritt in Chrome/Edge (Windows, Android
 - **Mini-Fenster** (Bild-im-Bild), das über anderen Programmen schwebt
 - Verlauf mit NP, IF, TSS, kJ; Export als **TCX** (Strava, Garmin Connect, TrainingPeaks, intervals.icu)
 - **OneDrive-Synchronisierung** (eigene Trainings, FTP, Fahrten) + manuelle Sicherung als JSON-Datei
+- **Zwift Play Controller** (links + rechts): frei belegbare Tasten für schwerer/leichter, Pause, Intervall vor/zurück, ERG; Vibration als Bestätigung
+- Kopplung aller Geräte direkt in der App, automatisches Wiederverbinden beim nächsten Start (Chrome/Edge)
 - Demo-Modus zum Ausprobieren ohne Geräte, offlinefähig (Service Worker)
 
 ## Lokal starten
@@ -36,6 +38,7 @@ Die Daten liegen dann in OneDrive unter `Apps/Radtrainer/radtrainer-data.json`. 
 | Datei | Inhalt |
 |---|---|
 | `js/ble.js` | Bluetooth: FTMS/Cycling Power/Heart Rate, Demo-Geräte |
+| `js/zwiftplay.js` | Zwift Play Controller (Protokoll nach makinolo.com / OpenBikeControl) |
 | `js/devices.js` | Geräteverwaltung, Live-Werte |
 | `js/workouts.js` | Trainingsbibliothek, Zonen, .zwo |
 | `js/player.js` | Trainingsablauf, ERG-Befehle, Auswertung, FTP-Tests |

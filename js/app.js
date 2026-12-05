@@ -1,7 +1,8 @@
 // Oberfläche / Navigation
 import { $, $$, esc, fmtTime, fmtDur, parseDur, durInput, toast, modal, promptNumber, confirmDlg, saveFile, pickFile, isIOS } from './util.js';
 import { bleSupported } from './ble.js';
-import { bus, live, trainer, hrm, simTrainer, simHr, activeTrainer, activeHr, connectDemo, disconnectDemo } from './devices.js';
+import { bus, live, trainer, hrm, simTrainer, simHr, plays, activeTrainer, activeHr, connectDemo, disconnectDemo, connectPlay, autoReconnect, canAutoReconnect } from './devices.js';
+import { BUTTONS, buttonLabel } from './zwiftplay.js';
 import { BUILTIN, CATEGORIES, flatten, estimate, totalDuration, zoneOf, parseZwo, toZwo } from './workouts.js';
 import { settings, saveSettings, store, customWorkouts, saveCustomWorkout, deleteCustomWorkout, listRides, getRide, deleteRide, exportAll, mergeData } from './storage.js';
 import { current, startSession, playerBus, unlockAudio } from './player.js';
@@ -57,11 +58,11 @@ let chipT = 0;
 bus.on('live', () => { const n = Date.now(); if (n - chipT > 500) { chipT = n; updateChips(); } });
 
 async function connectDevice(kind) {
-  const dev = kind === 'trainer' ? trainer : hrm;
-  const sim = kind === 'trainer' ? simTrainer : simHr;
   if (!bleSupported()) { showBleHelp(); return; }
   try {
-    sim.disconnect();
+    if (kind === 'play') { const p = await connectPlay(); toast(`${p.label} verbunden – eine Taste drücken, um die Seite zu erkennen`); return; }
+    const dev = kind === 'trainer' ? trainer : hrm;
+    (kind === 'trainer' ? simTrainer : simHr).disconnect();
     await dev.connect();
     toast(`${dev.name || 'Gerät'} verbunden`);
   } catch (e) {
@@ -69,6 +70,7 @@ async function connectDevice(kind) {
     toast('Verbindung fehlgeschlagen: ' + e.message, 5000);
   }
 }
+const devBySlot = (slot) => (slot === 'trainer' ? activeTrainer() : slot === 'hr' ? activeHr() : plays.find((p) => p.slot === slot));
 function chipClick(kind) {
   const dev = kind === 'trainer' ? activeTrainer() : activeHr();
   if (dev.status === 'disconnected') connectDevice(kind); else location.hash = '#/';
@@ -87,6 +89,23 @@ function showBleHelp() {
       <p>Zum Ausprobieren ohne Geräte gibt es den <b>Demo-Modus</b> auf der Startseite.</p>`,
   });
 }
+
+// ---------------- Zwift Play: Tastenbelegung ----------------
+const ACTIONS = [['none', '– keine –'], ['up', 'Schwerer (+)'], ['down', 'Leichter (−)'], ['pause', 'Pause / Weiter'], ['skip', 'Nächstes Intervall'], ['back', 'Intervall zurück'], ['erg', 'ERG an/aus']];
+const DEFAULT_MAP = {
+  'R.shift': 'up', 'R.paddle': 'up', 'R.y': 'up', 'R.b': 'down', 'R.a': 'skip', 'R.z': 'erg', 'R.on': 'none',
+  'L.shift': 'down', 'L.paddle': 'down', 'L.y': 'up', 'L.b': 'down', 'L.a': 'skip', 'L.z': 'back', 'L.on': 'none',
+};
+const actionFor = (id) => settings.buttonMap?.[id] ?? DEFAULT_MAP[id] ?? 'none';
+bus.on('button', ({ id, device }) => {
+  const a = actionFor(id);
+  if (a === 'none') return;
+  const p = current;
+  if (!p || p.state === 'finished') { toast(`${buttonLabel(id)} – kein Training aktiv`); return; }
+  ({ up: () => p.adjust(1), down: () => p.adjust(-1), pause: () => p.toggle(), skip: () => p.skip(1), back: () => p.skip(-1), erg: () => p.toggleErg() })[a]?.();
+  if (settings.playVibrate) device.vibrate();
+});
+bus.on('warning', (msg) => toast(msg, 8000));
 
 // Banner "Training läuft"
 function updateBanner() {
@@ -144,18 +163,21 @@ function homeView() {
   homeView.refreshDevices = () => {
     const el = $('#devices');
     if (!el) return;
-    const row = (kind, label, dev) => `
+    const row = (slot, label, dev, connectKind = slot) => `
       <div class="device ${dev.status}">
         <span class="dot"></span>
-        <div class="grow"><b>${label}</b><small>${dev.status === 'disconnected' ? 'nicht verbunden' : `${esc(dev.name)} · ${STATUS_TXT[dev.status]}`}</small></div>
-        ${dev.status === 'disconnected' ? `<button class="btn primary" data-connect="${kind}">Verbinden</button>` : `<button class="btn" data-disconnect="${kind}">Trennen</button>`}
+        <div class="grow"><b>${label}</b><small>${dev.status === 'disconnected' ? 'nicht verbunden' : `${esc(dev.name)} · ${STATUS_TXT[dev.status]}${dev.battery != null ? ` · Akku ${dev.battery} %` : ''}`}</small></div>
+        ${dev.status === 'disconnected' ? `<button class="btn primary" data-connect="${connectKind}">Koppeln</button>` : `<button class="btn" data-disconnect="${slot}">Trennen</button>`}
       </div>`;
     const demo = simTrainer.status !== 'disconnected' || simHr.status !== 'disconnected';
-    el.innerHTML = row('trainer', 'Rollentrainer (Zwift Hub)', activeTrainer()) + row('hr', 'Brustgurt (HRM-Pro)', activeHr()) +
+    const playRows = plays.filter((p, i) => p.status !== 'disconnected' || i === 0 || plays[i - 1].status !== 'disconnected')
+      .map((p) => row(p.slot, p.status === 'disconnected' ? 'Zwift Play Controller' : p.label, p, 'play')).join('');
+    el.innerHTML = row('trainer', 'Rollentrainer (Zwift Hub One)', activeTrainer()) + row('hr', 'Brustgurt (HRM-Pro)', activeHr()) + playRows +
       `<div class="demo-row"><label class="switch"><input type="checkbox" id="demo" ${demo ? 'checked' : ''}><span></span> Demo-Modus (ohne Geräte ausprobieren)</label></div>
-       <p class="hint">Tipp HRM-Pro: Gurt anfeuchten und anlegen, dann erscheint er in der Geräteliste. Zwift Hub: einmal kurz treten, damit er aufwacht.</p>`;
+       <p class="hint">Koppeln: Gerät aufwecken, auf „Koppeln“ tippen und im Auswahlfenster das Gerät wählen. Zwift Hub: kurz treten · HRM-Pro: Gurt anfeuchten und anlegen · Zwift Play: beide Teile einzeln koppeln (Taste kurz drücken, bis die LED blinkt).
+       ${canAutoReconnect() ? 'Gekoppelte Geräte verbinden sich beim nächsten Start automatisch.' : 'Hinweis: Dieser Browser merkt sich Geräte nicht – nach jedem Start einmal auf „Koppeln“ tippen.'}</p>`;
     $$('[data-connect]', el).forEach((b) => (b.onclick = () => connectDevice(b.dataset.connect)));
-    $$('[data-disconnect]', el).forEach((b) => (b.onclick = () => { const d = b.dataset.disconnect === 'trainer' ? activeTrainer() : activeHr(); d.disconnect(); }));
+    $$('[data-disconnect]', el).forEach((b) => (b.onclick = () => devBySlot(b.dataset.disconnect).disconnect()));
     $('#demo', el).onchange = async (e) => { if (e.target.checked) await connectDemo(); else disconnectDemo(); };
   };
   render();
@@ -564,6 +586,14 @@ function settingsView() {
         <label class="switch"><input type="checkbox" id="s-erg" ${settings.ergDefault ? 'checked' : ''}><span></span> ERG-Modus standardmäßig an</label>
       </section>
       <section class="card">
+        <h2>Zwift Play Tasten</h2>
+        <p class="muted">Lege fest, was die Tasten während des Trainings tun. „Schwerer/Leichter“ ändert im ERG-Modus die Intensität (±5 %), bei freiem Fahren die Zielleistung (±10 W) bzw. ohne ERG die Steigung (±0,5 %).</p>
+        <p>Zuletzt gedrückt: <b id="s-lastbtn">–</b></p>
+        <div class="btnmap">${BUTTONS.map(([id, label]) => `<label class="field" data-btn="${id}"><span class="grow">${esc(label)}</span><select data-map="${id}">${ACTIONS.map(([v, l]) => `<option value="${v}" ${actionFor(id) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}</div>
+        <label class="switch"><input type="checkbox" id="s-vib" ${settings.playVibrate ? 'checked' : ''}><span></span> Vibration als Bestätigung</label>
+        <button class="btn" id="s-mapreset">Standardbelegung</button>
+      </section>
+      <section class="card">
         <h2>OneDrive-Synchronisierung</h2>
         <p class="muted">Eigene Trainings, Fahrten (Zusammenfassungen) und FTP werden in deinem OneDrive unter <i>Apps/Radtrainer</i> abgelegt und auf allen Geräten abgeglichen.</p>
         <label class="field col"><small>Client-ID der App-Registrierung (siehe Anleitung im README)</small><input id="s-cid" value="${esc(settings.msClientId)}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
@@ -595,6 +625,9 @@ function settingsView() {
     $('#s-ap').onchange = (e) => saveSettings({ autoPause: e.target.checked });
     $('#s-beep').onchange = (e) => saveSettings({ beep: e.target.checked });
     $('#s-erg').onchange = (e) => saveSettings({ ergDefault: e.target.checked });
+    $$('[data-map]').forEach((sel) => (sel.onchange = () => saveSettings({ buttonMap: { ...settings.buttonMap, [sel.dataset.map]: sel.value } })));
+    $('#s-vib').onchange = (e) => saveSettings({ playVibrate: e.target.checked });
+    $('#s-mapreset').onclick = () => { saveSettings({ buttonMap: {} }); render(); toast('Standardbelegung wiederhergestellt'); };
     $('#s-cid').onchange = (e) => saveSettings({ msClientId: e.target.value.trim() });
     $('#s-login')?.addEventListener('click', () => login().catch((e) => toast(e.message, 5000)));
     $('#s-logout')?.addEventListener('click', () => { logout(); render(); });
@@ -608,7 +641,10 @@ function settingsView() {
     };
   };
   render();
-  const offs = [syncBus.on('change', render)];
+  const offs = [syncBus.on('change', render), bus.on('button', ({ id }) => {
+    const el = $('#s-lastbtn'); if (el) el.textContent = buttonLabel(id);
+    $$('[data-btn]').forEach((r) => r.classList.toggle('flash', r.dataset.btn === id));
+  })];
   return () => offs.forEach((f) => f());
 }
 
@@ -618,6 +654,7 @@ function settingsView() {
   catch (e) { toast('OneDrive: ' + e.message, 6000); }
   updateChips();
   router();
+  autoReconnect().then((n) => { if (n) toast(`Verbinde ${n} bekannte${n > 1 ? '' : 's'} Gerät${n > 1 ? 'e' : ''} …`); });
   if (isLoggedIn()) syncNow().catch((e) => console.warn(e));
 })();
 

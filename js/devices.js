@@ -1,6 +1,7 @@
 // Verwaltet die verbundenen Geräte und bündelt die Live-Messwerte.
 import { Emitter } from './util.js';
-import { Trainer, HeartRate, SimTrainer, SimHeartRate } from './ble.js';
+import { Trainer, HeartRate, SimTrainer, SimHeartRate, rememberedIds } from './ble.js';
+import { ZwiftPlay } from './zwiftplay.js';
 
 export const bus = new Emitter();
 export const live = { power: null, power3s: null, cadence: null, speed: null, hr: null, lastTrainerData: 0, lastHrData: 0 };
@@ -9,6 +10,41 @@ export const trainer = new Trainer();
 export const hrm = new HeartRate();
 export const simTrainer = new SimTrainer();
 export const simHr = new SimHeartRate(() => live.power);
+export const plays = [new ZwiftPlay('play1'), new ZwiftPlay('play2')];
+for (const p of plays) {
+  p.on('status', () => bus.emit('status'));
+  p.on('button', (e) => bus.emit('button', e));
+  p.on('warning', (msg) => bus.emit('warning', msg));
+}
+
+/** Nächsten freien Zwift-Play-Platz koppeln (linkes und rechtes Teil nacheinander) */
+export async function connectPlay() {
+  const slot = plays.find((p) => p.status === 'disconnected') || plays[0];
+  await slot.connect();
+  const other = plays.find((p) => p !== slot);
+  if (other.device && other.device.id === slot.device.id && other.status !== 'disconnected') {
+    slot.manual = true; slot.device = null; slot.setStatus('disconnected');
+    throw new Error('Dieses Teil ist bereits verbunden – bitte das andere Teil wählen.');
+  }
+  return slot;
+}
+
+export const canAutoReconnect = () => !!navigator.bluetooth?.getDevices;
+
+/** Beim Start: bereits gekoppelte Geräte ohne Auswahldialog wieder verbinden (Chrome/Edge) */
+export async function autoReconnect() {
+  if (!canAutoReconnect()) return 0;
+  let devs = [];
+  try { devs = await navigator.bluetooth.getDevices(); } catch { return 0; }
+  const map = { trainer, hr: hrm, play1: plays[0], play2: plays[1] };
+  let n = 0;
+  for (const [slot, id] of Object.entries(rememberedIds())) {
+    const d = devs.find((x) => x.id === id);
+    const target = map[slot];
+    if (d && target && target.status === 'disconnected') { target.reconnectKnown(d); n++; }
+  }
+  return n;
+}
 
 export const activeTrainer = () => [trainer, simTrainer].find((d) => d.status !== 'disconnected') || trainer;
 export const activeHr = () => [hrm, simHr].find((d) => d.status !== 'disconnected') || hrm;

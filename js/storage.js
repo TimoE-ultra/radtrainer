@@ -9,6 +9,7 @@ const write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 export const DEFAULTS = {
   ftp: 200, weight: 75, maxHr: 185, profileUpdatedAt: 0,
   autoPause: true, beep: true, ergDefault: true, msClientId: '',
+  buttonMap: {}, playVibrate: true,
 };
 export const PROFILE_KEYS = ['ftp', 'weight', 'maxHr'];
 export const settings = { ...DEFAULTS, ...read(KEY.settings, {}) };
